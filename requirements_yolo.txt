@@ -1,0 +1,10 @@
+# YOLO Detection Requirements (Run on Laptop with Camera)
+# Compatible with Python 3.12+
+opencv-python>=4.9.0
+numpy>=1.26.0
+ultralytics>=8.1.0
+requests>=2.31.0
+
+# Optional: For better performance
+# torch>=2.0.0
+# torchvision>=0.15.0

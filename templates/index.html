@@ -1,0 +1,843 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Raspberry Pi LED Control</title>
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+
+        body {
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            min-height: 100vh;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            padding: 20px;
+        }
+
+        .container {
+            background: white;
+            border-radius: 20px;
+            box-shadow: 0 20px 60px rgba(0, 0, 0, 0.3);
+            max-width: 800px;
+            width: 100%;
+            padding: 40px;
+        }
+
+        h1 {
+            text-align: center;
+            color: #333;
+            margin-bottom: 10px;
+            font-size: 2.5em;
+        }
+
+        .subtitle {
+            text-align: center;
+            color: #666;
+            margin-bottom: 40px;
+            font-size: 1.1em;
+        }
+
+        .status-card {
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            border-radius: 15px;
+            padding: 30px;
+            margin-bottom: 30px;
+            color: white;
+            text-align: center;
+            position: relative;
+            overflow: hidden;
+        }
+
+        .status-card::before {
+            content: '';
+            position: absolute;
+            top: -50%;
+            left: -50%;
+            width: 200%;
+            height: 200%;
+            background: radial-gradient(circle, rgba(255,255,255,0.1) 0%, transparent 70%);
+            animation: pulse 3s ease-in-out infinite;
+        }
+
+        @keyframes pulse {
+            0%, 100% { transform: scale(1); opacity: 0.5; }
+            50% { transform: scale(1.1); opacity: 0.8; }
+        }
+
+        .led-indicator {
+            width: 100px;
+            height: 100px;
+            border-radius: 50%;
+            margin: 0 auto 20px;
+            background: #ccc;
+            box-shadow: 0 0 20px rgba(0, 0, 0, 0.2);
+            transition: all 0.3s ease;
+            position: relative;
+            z-index: 1;
+        }
+
+        .led-indicator.on {
+            background: #4CAF50;
+            box-shadow: 0 0 40px #4CAF50, 0 0 60px #4CAF50;
+            animation: glow 1.5s ease-in-out infinite;
+        }
+
+        @keyframes glow {
+            0%, 100% { box-shadow: 0 0 40px #4CAF50, 0 0 60px #4CAF50; }
+            50% { box-shadow: 0 0 60px #4CAF50, 0 0 90px #4CAF50; }
+        }
+
+        .status-text {
+            font-size: 1.5em;
+            font-weight: bold;
+            margin-bottom: 10px;
+            position: relative;
+            z-index: 1;
+        }
+
+        .status-mode {
+            font-size: 1em;
+            opacity: 0.9;
+            position: relative;
+            z-index: 1;
+        }
+
+        .control-section {
+            margin-bottom: 30px;
+        }
+
+        .section-title {
+            font-size: 1.3em;
+            color: #333;
+            margin-bottom: 15px;
+            display: flex;
+            align-items: center;
+            gap: 10px;
+        }
+
+        .section-title::before {
+            content: '';
+            width: 4px;
+            height: 24px;
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            border-radius: 2px;
+        }
+
+        .button-group {
+            display: flex;
+            gap: 15px;
+            justify-content: center;
+        }
+
+        .btn {
+            padding: 15px 40px;
+            border: none;
+            border-radius: 10px;
+            font-size: 1.1em;
+            font-weight: bold;
+            cursor: pointer;
+            transition: all 0.3s ease;
+            box-shadow: 0 4px 15px rgba(0, 0, 0, 0.2);
+            flex: 1;
+            max-width: 200px;
+        }
+
+        .btn:hover {
+            transform: translateY(-2px);
+            box-shadow: 0 6px 20px rgba(0, 0, 0, 0.3);
+        }
+
+        .btn:active {
+            transform: translateY(0);
+        }
+
+        .btn-on {
+            background: linear-gradient(135deg, #4CAF50, #45a049);
+            color: white;
+        }
+
+        .btn-off {
+            background: linear-gradient(135deg, #f44336, #da190b);
+            color: white;
+        }
+
+        .btn-primary {
+            background: linear-gradient(135deg, #667eea, #764ba2);
+            color: white;
+        }
+
+        .btn-secondary {
+            background: linear-gradient(135deg, #f093fb, #f5576c);
+            color: white;
+        }
+
+        .toggle-container {
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            gap: 15px;
+            padding: 20px;
+            background: #f5f5f5;
+            border-radius: 10px;
+        }
+
+        .toggle-label {
+            font-size: 1.1em;
+            color: #333;
+            font-weight: 500;
+        }
+
+        .toggle-switch {
+            position: relative;
+            width: 60px;
+            height: 30px;
+            background: #ccc;
+            border-radius: 15px;
+            cursor: pointer;
+            transition: background 0.3s;
+        }
+
+        .toggle-switch.active {
+            background: #4CAF50;
+        }
+
+        .toggle-slider {
+            position: absolute;
+            top: 3px;
+            left: 3px;
+            width: 24px;
+            height: 24px;
+            background: white;
+            border-radius: 50%;
+            transition: transform 0.3s;
+            box-shadow: 0 2px 4px rgba(0, 0, 0, 0.2);
+        }
+
+        .toggle-switch.active .toggle-slider {
+            transform: translateX(30px);
+        }
+
+        .config-section {
+            background: #f9f9f9;
+            padding: 20px;
+            border-radius: 10px;
+            margin-top: 20px;
+        }
+
+        .input-group {
+            margin-bottom: 15px;
+        }
+
+        .input-group label {
+            display: block;
+            margin-bottom: 5px;
+            color: #555;
+            font-weight: 500;
+        }
+
+        .input-group input {
+            width: 100%;
+            padding: 10px;
+            border: 2px solid #ddd;
+            border-radius: 5px;
+            font-size: 1em;
+            transition: border-color 0.3s;
+        }
+
+        .input-group input:focus {
+            outline: none;
+            border-color: #667eea;
+        }
+
+        .alert {
+            padding: 15px;
+            border-radius: 10px;
+            margin-bottom: 20px;
+            display: none;
+        }
+
+        .alert.show {
+            display: block;
+            animation: slideIn 0.3s ease;
+        }
+
+        @keyframes slideIn {
+            from {
+                opacity: 0;
+                transform: translateY(-10px);
+            }
+            to {
+                opacity: 1;
+                transform: translateY(0);
+            }
+        }
+
+        .alert-success {
+            background: #d4edda;
+            color: #155724;
+            border: 1px solid #c3e6cb;
+        }
+
+        .alert-error {
+            background: #f8d7da;
+            color: #721c24;
+            border: 1px solid #f5c6cb;
+        }
+
+        .alert-info {
+            background: #d1ecf1;
+            color: #0c5460;
+            border: 1px solid #bee5eb;
+        }
+
+        .footer {
+            text-align: center;
+            margin-top: 30px;
+            color: #999;
+            font-size: 0.9em;
+        }
+
+        @media (max-width: 600px) {
+            .container {
+                padding: 20px;
+            }
+
+            h1 {
+                font-size: 2em;
+            }
+
+            .button-group {
+                flex-direction: column;
+            }
+
+            .btn {
+                max-width: 100%;
+            }
+        }
+
+        /* Device Status Styles */
+        .device-status {
+            display: inline-flex;
+            align-items: center;
+            gap: 8px;
+            padding: 8px 16px;
+            background: rgba(255, 255, 255, 0.2);
+            border-radius: 20px;
+            font-size: 0.9em;
+            margin-top: 10px;
+        }
+
+        .device-dot {
+            width: 10px;
+            height: 10px;
+            border-radius: 50%;
+            background: #4CAF50;
+            animation: pulse-dot 2s infinite;
+        }
+
+        @keyframes pulse-dot {
+            0%, 100% { opacity: 1; }
+            50% { opacity: 0.5; }
+        }
+
+        .device-selector {
+            background: #f5f5f5;
+            padding: 15px;
+            border-radius: 10px;
+            margin-bottom: 20px;
+        }
+
+        .device-option {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            padding: 12px;
+            margin: 8px 0;
+            background: white;
+            border-radius: 8px;
+            border: 2px solid #ddd;
+            cursor: pointer;
+            transition: all 0.3s;
+        }
+
+        .device-option.active {
+            border-color: #4CAF50;
+            background: #e8f5e9;
+        }
+
+        .device-option.unavailable {
+            opacity: 0.5;
+            cursor: not-allowed;
+        }
+
+        .device-info {
+            display: flex;
+            align-items: center;
+            gap: 10px;
+        }
+
+        .device-badge {
+            padding: 4px 12px;
+            border-radius: 12px;
+            font-size: 0.85em;
+            font-weight: bold;
+        }
+
+        .badge-available {
+            background: #4CAF50;
+            color: white;
+        }
+
+        .badge-unavailable {
+            background: #ccc;
+            color: #666;
+        }
+
+        .badge-active {
+            background: #667eea;
+            color: white;
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <h1>🔌 IoT LED Control</h1>
+        <p class="subtitle">Control your LED remotely via WiFi - RPi or ESP32</p>
+
+        <!-- Alert Messages -->
+        <div id="alert" class="alert"></div>
+
+        <!-- LED Status Display -->
+        <div class="status-card">
+            <div id="ledIndicator" class="led-indicator"></div>
+            <div class="status-text" id="statusText">LED is OFF</div>
+            <div class="status-mode" id="modeText">Mode: Manual Control</div>
+            <div class="device-status">
+                <div class="device-dot" id="deviceDot"></div>
+                <span id="deviceName">Searching for devices...</span>
+            </div>
+        </div>
+
+        <!-- Device Selector -->
+        <div class="control-section">
+            <h2 class="section-title">📡 Device Selection</h2>
+            <div class="device-selector" id="deviceSelector">
+                <div class="device-option" id="deviceRpi" onclick="switchDevice('rpi')">
+                    <div class="device-info">
+                        <span style="font-size: 1.5em;">🍓</span>
+                        <div>
+                            <div style="font-weight: bold;">Raspberry Pi 5</div>
+                            <div style="font-size: 0.85em; color: #666;" id="rpiAddress">192.168.1.100:5001</div>
+                        </div>
+                    </div>
+                    <span class="device-badge badge-unavailable" id="rpiBadge">Checking...</span>
+                </div>
+                <div class="device-option" id="deviceEsp32" onclick="switchDevice('esp32')">
+                    <div class="device-info">
+                        <span style="font-size: 1.5em;">📡</span>
+                        <div>
+                            <div style="font-weight: bold;">ESP32</div>
+                            <div style="font-size: 0.85em; color: #666;" id="esp32Address">192.168.1.101:5001</div>
+                        </div>
+                    </div>
+                    <span class="device-badge badge-unavailable" id="esp32Badge">Checking...</span>
+                </div>
+            </div>
+            <button class="btn btn-secondary" onclick="scanDevices()" style="width: 100%; max-width: 100%;">
+                🔍 Scan for Devices
+            </button>
+        </div>
+
+        <!-- Manual Control Section -->
+        <div class="control-section">
+            <h2 class="section-title">Manual Control</h2>
+            <div class="button-group">
+                <button class="btn btn-on" onclick="controlLED('on')" id="btnOn">
+                    ⚡ Turn ON
+                </button>
+                <button class="btn btn-off" onclick="controlLED('off')" id="btnOff">
+                    ⭕ Turn OFF
+                </button>
+            </div>
+        </div>
+
+        <!-- YOLO Detection Section -->
+        <div class="control-section">
+            <h2 class="section-title">🤖 AI Person Detection</h2>
+            <div class="toggle-container">
+                <span class="toggle-label">Auto Detection Mode</span>
+                <div class="toggle-switch" id="detectionToggle" onclick="toggleDetection()">
+                    <div class="toggle-slider"></div>
+                </div>
+            </div>
+            <p style="text-align: center; color: #666; margin-top: 10px; font-size: 0.9em;">
+                When enabled, LED will automatically turn on when a person is detected
+            </p>
+            
+            <!-- Live Camera Feed -->
+            <div style="margin-top: 20px;">
+                <h3 style="text-align: center; color: #555; margin-bottom: 15px;">📹 Live Camera Feed</h3>
+                <div style="background: #000; border-radius: 10px; overflow: hidden; box-shadow: 0 4px 15px rgba(0,0,0,0.2);">
+                    <img src="/video_feed" alt="Live Camera Feed" style="width: 100%; height: auto; display: block;">
+                </div>
+                <p style="text-align: center; color: #666; margin-top: 10px; font-size: 0.85em;">
+                    🎯 YOLO model detects persons in real-time | 🟢 Green boxes show detected persons
+                </p>
+            </div>
+        </div>
+
+        <!-- Configuration Section -->
+        <div class="control-section">
+            <h2 class="section-title">⚙️ Configuration</h2>
+            <div class="config-section">
+                <div class="input-group">
+                    <label for="rpiIP">Raspberry Pi IP Address</label>
+                    <input type="text" id="rpiIP" placeholder="192.168.1.100" value="192.168.1.100">
+                </div>
+                <div class="input-group">
+                    <label for="rpiPort">Raspberry Pi Port</label>
+                    <input type="number" id="rpiPort" placeholder="5001" value="5001">
+                </div>
+                <div class="input-group">
+                    <label for="esp32IP">ESP32 IP Address</label>
+                    <input type="text" id="esp32IP" placeholder="192.168.1.101" value="192.168.1.101">
+                </div>
+                <div class="input-group">
+                    <label for="esp32Port">ESP32 Port</label>
+                    <input type="number" id="esp32Port" placeholder="5001" value="5001">
+                </div>
+                <button class="btn btn-primary" onclick="updateConfig()" style="width: 100%; max-width: 100%;">
+                    💾 Save Configuration
+                </button>
+            </div>
+        </div>
+
+        <div class="footer">
+            <p>🎯 YOLO Person Detection | 🌐 Network Status: <span id="networkStatus">Checking...</span></p>
+            <p style="margin-top: 5px;">Active Device: <span id="footerDevice">None</span> | Last Updated: <span id="lastUpdated">Never</span></p>
+        </div>
+    </div>
+
+    <script>
+        // Configuration
+        let detectionEnabled = false;
+        let statusCheckInterval = null;
+        let currentDevices = [];
+        let activeDevice = null;
+
+        // Initialize
+        document.addEventListener('DOMContentLoaded', function() {
+            loadConfig();
+            checkStatus();
+            loadDeviceStatus();
+            // Check status every 3 seconds
+            statusCheckInterval = setInterval(function() {
+                checkStatus();
+                loadDeviceStatus();
+            }, 3000);
+        });
+
+        // Show alert message
+        function showAlert(message, type = 'info') {
+            const alert = document.getElementById('alert');
+            alert.className = `alert alert-${type} show`;
+            alert.textContent = message;
+            setTimeout(() => {
+                alert.classList.remove('show');
+            }, 5000);
+        }
+
+        // Load device status
+        async function loadDeviceStatus() {
+            try {
+                const response = await fetch('/api/config');
+                const data = await response.json();
+                if (data.success) {
+                    currentDevices = data.data.devices;
+                    activeDevice = data.data.active_device;
+                    updateDeviceUI();
+                }
+            } catch (error) {
+                console.error('Error loading device status:', error);
+            }
+        }
+
+        // Update device UI
+        function updateDeviceUI() {
+            // Update device selector
+            currentDevices.forEach(device => {
+                const deviceEl = document.getElementById(`device${device.type.charAt(0).toUpperCase() + device.type.slice(1)}`);
+                const badgeEl = document.getElementById(`${device.type}Badge`);
+                const addressEl = document.getElementById(`${device.type}Address`);
+                
+                if (deviceEl && badgeEl && addressEl) {
+                    // Update address
+                    addressEl.textContent = `${device.ip}:${device.port}`;
+                    
+                    // Update availability
+                    if (device.available) {
+                        deviceEl.classList.remove('unavailable');
+                        badgeEl.className = 'device-badge badge-available';
+                        badgeEl.textContent = 'Available';
+                    } else {
+                        deviceEl.classList.add('unavailable');
+                        badgeEl.className = 'device-badge badge-unavailable';
+                        badgeEl.textContent = 'Offline';
+                    }
+                    
+                    // Update active device
+                    if (activeDevice && device.type === activeDevice.type) {
+                        deviceEl.classList.add('active');
+                        badgeEl.className = 'device-badge badge-active';
+                        badgeEl.textContent = 'Active';
+                        
+                        // Update device name in status card
+                        document.getElementById('deviceName').textContent = device.name;
+                        document.getElementById('footerDevice').textContent = device.name;
+                    } else {
+                        deviceEl.classList.remove('active');
+                    }
+                }
+            });
+            
+            // Update device dot color
+            const deviceDot = document.getElementById('deviceDot');
+            if (activeDevice) {
+                deviceDot.style.background = '#4CAF50';
+            } else {
+                deviceDot.style.background = '#f44336';
+                document.getElementById('deviceName').textContent = 'No device available';
+                document.getElementById('footerDevice').textContent = 'None';
+            }
+        }
+
+        // Switch device
+        async function switchDevice(deviceType) {
+            try {
+                const response = await fetch('/api/devices/switch', {
+                    method: 'POST',
+                    headers: {
+                        'Content-Type': 'application/json'
+                    },
+                    body: JSON.stringify({ device_type: deviceType })
+                });
+
+                const data = await response.json();
+                if (data.success) {
+                    showAlert(data.message, 'success');
+                    loadDeviceStatus();
+                } else {
+                    showAlert('Error: ' + data.message, 'error');
+                }
+            } catch (error) {
+                showAlert('Error switching device: ' + error.message, 'error');
+            }
+        }
+
+        // Scan for devices
+        async function scanDevices() {
+            showAlert('Scanning for devices...', 'info');
+            try {
+                const response = await fetch('/api/devices/scan', {
+                    method: 'POST'
+                });
+
+                const data = await response.json();
+                if (data.success) {
+                    showAlert(data.message, 'success');
+                    loadDeviceStatus();
+                } else {
+                    showAlert('Scan failed: ' + data.message, 'error');
+                }
+            } catch (error) {
+                showAlert('Error scanning devices: ' + error.message, 'error');
+            }
+        }
+
+        // Load configuration from server
+        async function loadConfig() {
+            try {
+                const response = await fetch('/api/config');
+                const data = await response.json();
+                if (data.success && data.data.devices) {
+                    // Load RPi config
+                    const rpi = data.data.devices.find(d => d.type === 'rpi');
+                    if (rpi) {
+                        document.getElementById('rpiIP').value = rpi.ip;
+                        document.getElementById('rpiPort').value = rpi.port;
+                    }
+                    
+                    // Load ESP32 config
+                    const esp32 = data.data.devices.find(d => d.type === 'esp32');
+                    if (esp32) {
+                        document.getElementById('esp32IP').value = esp32.ip;
+                        document.getElementById('esp32Port').value = esp32.port;
+                    }
+                }
+            } catch (error) {
+                console.error('Error loading config:', error);
+            }
+        }
+
+        // Update configuration
+        async function updateConfig() {
+            const rpiIP = document.getElementById('rpiIP').value;
+            const rpiPort = document.getElementById('rpiPort').value;
+            const esp32IP = document.getElementById('esp32IP').value;
+            const esp32Port = document.getElementById('esp32Port').value;
+
+            try {
+                const response = await fetch('/api/config', {
+                    method: 'POST',
+                    headers: {
+                        'Content-Type': 'application/json'
+                    },
+                    body: JSON.stringify({
+                        raspberry_pi_ip: rpiIP,
+                        raspberry_pi_port: parseInt(rpiPort),
+                        esp32_ip: esp32IP,
+                        esp32_port: parseInt(esp32Port)
+                    })
+                });
+
+                const data = await response.json();
+                if (data.success) {
+                    showAlert('Configuration updated successfully!', 'success');
+                    loadDeviceStatus();  // Refresh device status
+                    scanDevices();  // Re-scan devices with new config
+                } else {
+                    showAlert('Failed to update configuration: ' + data.message, 'error');
+                }
+            } catch (error) {
+                showAlert('Error updating configuration: ' + error.message, 'error');
+            }
+        }
+
+        // Control LED manually
+        async function controlLED(action) {
+            if (detectionEnabled) {
+                showAlert('Please disable auto detection mode first!', 'error');
+                return;
+            }
+
+            try {
+                const response = await fetch('/api/led/control', {
+                    method: 'POST',
+                    headers: {
+                        'Content-Type': 'application/json'
+                    },
+                    body: JSON.stringify({ action: action })
+                });
+
+                const data = await response.json();
+                if (data.success) {
+                    showAlert(`LED turned ${action.toUpperCase()} successfully!`, 'success');
+                    updateDisplay(data.data);
+                } else {
+                    showAlert('Error: ' + data.message, 'error');
+                    document.getElementById('networkStatus').textContent = '❌ Connection Error';
+                }
+            } catch (error) {
+                showAlert('Network error: ' + error.message, 'error');
+                document.getElementById('networkStatus').textContent = '❌ Offline';
+            }
+        }
+
+        // Toggle detection mode
+        async function toggleDetection() {
+            detectionEnabled = !detectionEnabled;
+            const toggle = document.getElementById('detectionToggle');
+            
+            if (detectionEnabled) {
+                toggle.classList.add('active');
+            } else {
+                toggle.classList.remove('active');
+            }
+
+            try {
+                const response = await fetch('/api/detection/toggle', {
+                    method: 'POST',
+                    headers: {
+                        'Content-Type': 'application/json'
+                    },
+                    body: JSON.stringify({ enable: detectionEnabled })
+                });
+
+                const data = await response.json();
+                if (data.success) {
+                    showAlert(data.message, 'success');
+                    updateDisplay(data.data);
+                } else {
+                    showAlert('Error: ' + data.message, 'error');
+                }
+            } catch (error) {
+                showAlert('Error toggling detection: ' + error.message, 'error');
+                // Revert toggle state
+                detectionEnabled = !detectionEnabled;
+                if (detectionEnabled) {
+                    toggle.classList.add('active');
+                } else {
+                    toggle.classList.remove('active');
+                }
+            }
+        }
+
+        // Check current status
+        async function checkStatus() {
+            try {
+                const response = await fetch('/api/led/status');
+                const data = await response.json();
+                
+                if (data.success) {
+                    updateDisplay(data.data);
+                    document.getElementById('networkStatus').textContent = '✅ Connected';
+                }
+            } catch (error) {
+                console.error('Status check error:', error);
+                document.getElementById('networkStatus').textContent = '❌ Connection Error';
+            }
+        }
+
+        // Update display based on status
+        function updateDisplay(status) {
+            const indicator = document.getElementById('ledIndicator');
+            const statusText = document.getElementById('statusText');
+            const modeText = document.getElementById('modeText');
+            const lastUpdated = document.getElementById('lastUpdated');
+
+            // Update LED indicator
+            if (status.status) {
+                indicator.classList.add('on');
+                statusText.textContent = 'LED is ON';
+            } else {
+                indicator.classList.remove('on');
+                statusText.textContent = 'LED is OFF';
+            }
+
+            // Update mode
+            if (status.mode === 'auto') {
+                modeText.textContent = 'Mode: Auto Detection (AI Active)';
+                detectionEnabled = true;
+                document.getElementById('detectionToggle').classList.add('active');
+            } else {
+                modeText.textContent = 'Mode: Manual Control';
+                detectionEnabled = false;
+                document.getElementById('detectionToggle').classList.remove('active');
+            }
+
+            // Update last updated time
+            if (status.last_updated) {
+                const date = new Date(status.last_updated);
+                lastUpdated.textContent = date.toLocaleString();
+            }
+        }
+    </script>
+</body>
+</html>

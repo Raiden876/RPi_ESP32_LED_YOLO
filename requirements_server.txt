@@ -1,0 +1,5 @@
+# Flask Web Server Requirements (Run on Laptop/Desktop)
+# Compatible with Python 3.12+
+Flask>=3.0.0
+flask-cors>=4.0.0
+requests>=2.31.0
