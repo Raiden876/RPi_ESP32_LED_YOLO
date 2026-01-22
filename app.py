@@ -25,7 +25,8 @@ led_state = {
     'last_updated': None,
     'detection_active': False,
     'active_device': None,  # 'rpi' or 'esp32' or None
-    'device_name': 'None'
+    'device_name': 'None',
+    'leds': []  # Array of individual LED states
 }
 
 # Video streaming variables
@@ -52,7 +53,7 @@ CONFIG = {
         {
             'name': 'ESP32',
             'type': 'esp32',
-            'ip': os.environ.get('ESP32_IP', '192.168.1.162'),
+            'ip': os.environ.get('ESP32_IP', '172.20.10.2'),
             'port': int(os.environ.get('ESP32_PORT', 5001)),
             'available': False,
             'last_check': None
@@ -230,10 +231,16 @@ def check_device_availability(device):
             data = response.json()
             # Check if response indicates ESP32 or RPi
             device_type = data.get('device', '').lower()
-            return True, device_type
-        return False, None
+            
+            # Get LED info if available
+            leds = data.get('leds', [])
+            led_pins = data.get('led_pins', [])
+            num_leds = data.get('num_leds', 1)
+            
+            return True, device_type, {'leds': leds, 'led_pins': led_pins, 'num_leds': num_leds}
+        return False, None, {}
     except:
-        return False, None
+        return False, None, {}
 
 def get_active_device():
     """Get currently active device configuration"""
@@ -267,6 +274,16 @@ def send_led_command(action):
         
         if response.status_code == 200:
             print(f"[LED] ✓ Success - {device['name']} responded OK")
+            
+            # Update LED states from response
+            try:
+                data = response.json()
+                if 'data' in data and isinstance(data['data'], list):
+                    led_state['leds'] = data['data']
+                    print(f"[LED] Updated {len(data['data'])} LED states")
+            except:
+                pass
+            
             return True
         else:
             print(f"[LED] ✗ Error - {device['name']} returned status {response.status_code}")
@@ -289,7 +306,7 @@ def send_led_command(action):
 def find_available_device():
     """Find first available device (RPi preferred, ESP32 as fallback)"""
     for idx, device in enumerate(CONFIG['devices']):
-        available, device_type = check_device_availability(device)
+        available, device_type, device_info = check_device_availability(device)
         device['available'] = available
         device['last_check'] = datetime.now().isoformat()
         
@@ -297,12 +314,21 @@ def find_available_device():
             CONFIG['active_device_index'] = idx
             led_state['active_device'] = device['type']
             led_state['device_name'] = device['name']
+            
+            # Update LED states from device
+            if 'leds' in device_info and device_info['leds']:
+                led_state['leds'] = device_info['leds']
+                print(f"  - Loaded {len(device_info['leds'])} LED states")
+            
             print(f"✓ Active device: {device['name']} at {device['ip']}:{device['port']}")
+            if device_info.get('num_leds', 1) > 1:
+                print(f"  - Multiple LEDs: {device_info.get('num_leds')} LEDs on GPIO {device_info.get('led_pins', [])}")
             return device
     
     CONFIG['active_device_index'] = None
     led_state['active_device'] = None
     led_state['device_name'] = 'None'
+    led_state['leds'] = []
     print("✗ No devices available")
     return None
 
@@ -315,7 +341,7 @@ def device_monitor_thread():
             
             # Check if current device is still available
             if current_device:
-                available, _ = check_device_availability(current_device)
+                available, _, _ = check_device_availability(current_device)  # Fix: unpack 3 values
                 if not available:
                     print(f"✗ {current_device['name']} disconnected, searching for alternative...")
                     find_available_device()
@@ -350,7 +376,7 @@ def get_led_status():
 @app.route('/api/led/control', methods=['POST'])
 def control_led():
     """
-    Manual LED control endpoint
+    Manual LED control endpoint - controls ALL LEDs
     Expected JSON: {'action': 'on'|'off'}
     """
     try:
@@ -380,12 +406,21 @@ def control_led():
         # Try to send command to active device
         try:
             device_url = f"http://{device['ip']}:{device['port']}/led/{action}"
+            print(f"[ALL LEDs] Sending {action.upper()} to all LEDs on {device['name']}")
             response = requests.post(device_url, timeout=5)
             
             if response.status_code == 200:
+                response_data = response.json()
+                
+                # Update LED states from device response
+                if 'data' in response_data:
+                    if isinstance(response_data['data'], list):
+                        led_state['leds'] = response_data['data']
+                        print(f"[ALL LEDs] ✓ Updated {len(response_data['data'])} LED states")
+                
                 return jsonify({
                     'success': True,
-                    'message': f'LED turned {action} on {device["name"]}',
+                    'message': f'All LEDs turned {action.upper()} on {device["name"]}',
                     'data': led_state
                 })
             else:
@@ -397,19 +432,19 @@ def control_led():
                 
         except requests.exceptions.Timeout:
             device['available'] = False
-            find_available_device()  # Try to find alternative
+            find_available_device()
             return jsonify({
                 'success': False,
-                'message': f'Connection to {device["name"]} timed out. Searching for alternative device...',
+                'message': f'Connection to {device["name"]} timed out.',
                 'data': led_state
             }), 504
             
         except requests.exceptions.ConnectionError:
             device['available'] = False
-            find_available_device()  # Try to find alternative
+            find_available_device()
             return jsonify({
                 'success': False,
-                'message': f'Cannot connect to {device["name"]}. Searching for alternative device...',
+                'message': f'Cannot connect to {device["name"]}.',
                 'data': led_state
             }), 503
             
@@ -418,6 +453,99 @@ def control_led():
                 'success': False,
                 'message': f'Error communicating with {device["name"]}: {str(e)}',
                 'data': led_state
+            }), 500
+            
+    except Exception as e:
+        return jsonify({
+            'success': False,
+            'message': f'Server error: {str(e)}'
+        }), 500
+
+@app.route('/api/led/individual', methods=['POST'])
+def control_individual_led():
+    """
+    Control individual LED endpoint
+    Expected JSON: {'pin': 4, 'state': true/false}
+    """
+    try:
+        data = request.get_json()
+        pin = data.get('pin')
+        state = data.get('state')
+        
+        if pin is None or state is None:
+            return jsonify({
+                'success': False,
+                'message': 'Missing pin or state parameter'
+            }), 400
+        
+        # Get active device
+        device = get_active_device()
+        if not device:
+            return jsonify({
+                'success': False,
+                'message': 'No device available'
+            }), 503
+        
+        # Update local state
+        led_state['mode'] = 'manual'
+        led_state['last_updated'] = datetime.now().isoformat()
+        
+        # Try to send command to active device
+        try:
+            device_url = f"http://{device['ip']}:{device['port']}/led/individual"
+            print(f"[LED] Sending individual LED command (GPIO{pin}: {state}) to {device['name']}")
+            response = requests.post(device_url, json={'pin': pin, 'state': state}, timeout=5)
+            
+            if response.status_code == 200:
+                print(f"[LED] ✓ Success - GPIO{pin} set to {'ON' if state else 'OFF'}")
+                response_data = response.json()
+                
+                # Update specific LED state in local storage
+                if 'data' in response_data:
+                    led_data = response_data['data']
+                    # Find and update the LED in our state
+                    found = False
+                    for i, led in enumerate(led_state['leds']):
+                        if led.get('pin') == pin:
+                            led_state['leds'][i] = led_data
+                            found = True
+                            break
+                    if not found and led_state['leds']:
+                        led_state['leds'].append(led_data)
+                
+                return jsonify({
+                    'success': True,
+                    'message': f'LED GPIO{pin} turned {"ON" if state else "OFF"}',
+                    'data': led_state
+                })
+            else:
+                print(f"[LED] ✗ Error - {device['name']} returned status {response.status_code}")
+                return jsonify({
+                    'success': False,
+                    'message': f'Device returned error: {response.status_code}'
+                }), 500
+                
+        except requests.exceptions.Timeout:
+            print(f"[LED] ✗ Timeout connecting to {device['name']}")
+            device['available'] = False
+            return jsonify({
+                'success': False,
+                'message': 'Connection timeout'
+            }), 504
+            
+        except requests.exceptions.ConnectionError:
+            print(f"[LED] ✗ Connection error to {device['name']}")
+            device['available'] = False
+            return jsonify({
+                'success': False,
+                'message': 'Cannot connect to device'
+            }), 503
+            
+        except Exception as e:
+            print(f"[LED] ✗ Unexpected error: {e}")
+            return jsonify({
+                'success': False,
+                'message': f'Error: {str(e)}'
             }), 500
             
     except Exception as e:

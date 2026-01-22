@@ -1,5 +1,7 @@
 venv/
 .env.example
+ESP32_QUICKSTART.md
+
 
 
 
